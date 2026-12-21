@@ -1,0 +1,915 @@
+<!DOCTYPE html>
+<html lang="pl" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Jadłospis — Wersja 1</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    /* Płynne przewijanie i ukrycie paska przewijania na podzakładkach mobile */
+    html {
+      scroll-behavior: smooth;
+    }
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+    /* Subtelne podświetlenie po przejściu z Dnia resztek do przepisu */
+    @keyframes pulseBorder {
+      0% { outline: 2px solid rgba(255, 255, 255, 0.7); outline-offset: 2px; }
+      100% { outline: 2px solid rgba(255, 255, 255, 0); outline-offset: 6px; }
+    }
+    .recipe-highlight {
+      animation: pulseBorder 1.4s ease-out;
+    }
+    .light-highlight {
+      animation: pulseBorderLight 1.4s ease-out;
+    }
+    @keyframes pulseBorderLight {
+      0% { outline: 2px solid rgba(23, 23, 23, 0.7); outline-offset: 2px; }
+      100% { outline: 2px solid rgba(23, 23, 23, 0); outline-offset: 6px; }
+    }
+    /* Minimalistyczny własny checkbox */
+    .custom-checkbox {
+      appearance: none;
+      -webkit-appearance: none;
+      width: 18px;
+      height: 18px;
+      border-radius: 4px;
+      cursor: pointer;
+      display: grid;
+      place-content: center;
+      flex-shrink: 0;
+      transition: background-color 0.15s ease, border-color 0.15s ease;
+    }
+    .custom-checkbox::before {
+      content: "";
+      width: 10px;
+      height: 10px;
+      transform: scale(0);
+      transition: transform 0.12s ease-in-out;
+      clip-path: polygon(14% 44%, 0 65%, 50% 100%, 100% 16%, 80% 0%, 43% 62%);
+    }
+    .custom-checkbox:checked::before {
+      transform: scale(1);
+    }
+  </style>
+</head>
+<body class="font-sans antialiased bg-neutral-50 text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100 min-h-screen transition-colors duration-200">
+
+  <!-- Główny kontener -->
+  <div class="max-w-5xl mx-auto px-4 sm:px-6 pb-16">
+
+    <!-- Nagłówek aplikacji -->
+    <header class="sticky top-0 z-30 bg-neutral-50/95 dark:bg-neutral-950/95 backdrop-blur border-b border-neutral-200 dark:border-neutral-800 pt-4 pb-3.5 mb-5 sm:mb-6">
+      <div class="flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5 sm:gap-3 min-w-0">
+          <h1 class="text-lg sm:text-2xl font-semibold tracking-tight truncate">Jadłospis</h1>
+          <!-- Dropdown wyboru wersji -->
+          <div class="relative inline-flex items-center">
+            <select
+              id="versionSelect"
+              aria-label="Wybierz wersję jadłospisu"
+              class="appearance-none cursor-pointer pl-2.5 pr-7 py-1.5 rounded-lg text-xs font-medium border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-800 dark:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800 focus:outline-none focus:ring-2 focus:ring-neutral-400 dark:focus:ring-neutral-600 transition-colors"
+            >
+              <option value="v1">Wersja 1</option>
+            </select>
+            <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="pointer-events-none absolute right-2 text-neutral-500 dark:text-neutral-400">
+              <path d="m6 9 6 6 6-6"/>
+            </svg>
+          </div>
+        </div>
+
+        <!-- Przełącznik motywu Dark / Light -->
+        <button
+          id="themeToggle"
+          type="button"
+          aria-label="Przełącz motyw"
+          class="inline-flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium border border-neutral-200 dark:border-neutral-800 hover:bg-neutral-100 dark:hover:bg-neutral-900 transition-colors shrink-0"
+        >
+          <span id="themeIcon" class="flex items-center"></span>
+          <span id="themeLabel" class="hidden sm:inline">Jasny motyw</span>
+        </button>
+      </div>
+
+      <!-- Główna nawigacja modułów (mobile-friendly) -->
+      <nav class="grid grid-cols-2 sm:flex sm:items-center gap-2 mt-3.5" role="tablist" aria-label="Główne moduły">
+        <button
+          type="button"
+          data-module="jadlospis"
+          class="module-tab px-4 py-2.5 sm:py-2 rounded-lg text-sm font-medium border transition-colors justify-center"
+        >
+          Jadłospis
+        </button>
+        <button
+          type="button"
+          data-module="zakupy"
+          class="module-tab px-4 py-2.5 sm:py-2 rounded-lg text-sm font-medium border transition-colors inline-flex items-center justify-center gap-2"
+        >
+          <span>Lista zakupów</span>
+          <span id="navShoppingBadge" class="text-[11px] font-medium px-1.5 py-0.5 rounded bg-neutral-200 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300 tabular-nums"></span>
+        </button>
+      </nav>
+    </header>
+
+    <!-- MODUŁ 1: JADŁOSPIS -->
+    <main id="module-jadlospis" class="space-y-6">
+      <!-- Podzakładki bloków -->
+      <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1 border-b border-neutral-200 dark:border-neutral-800" role="tablist" aria-label="Bloki jadłospisu">
+        <button type="button" data-block="przeglad" class="block-tab whitespace-nowrap px-3.5 py-2 rounded-t-lg text-sm font-medium border-b-2 transition-colors">
+          Przegląd
+        </button>
+        <button type="button" data-block="blok-a" class="block-tab whitespace-nowrap px-3.5 py-2 rounded-t-lg text-sm font-medium border-b-2 transition-colors">
+          Blok A
+        </button>
+        <button type="button" data-block="blok-b" class="block-tab whitespace-nowrap px-3.5 py-2 rounded-t-lg text-sm font-medium border-b-2 transition-colors">
+          Blok B
+        </button>
+        <button type="button" data-block="blok-c" class="block-tab whitespace-nowrap px-3.5 py-2 rounded-t-lg text-sm font-medium border-b-2 transition-colors">
+          Blok C
+        </button>
+        <button type="button" data-block="resztek" class="block-tab whitespace-nowrap px-3.5 py-2 rounded-t-lg text-sm font-medium border-b-2 transition-colors">
+          Dzień resztek
+        </button>
+      </div>
+
+      <!-- Kontener zawartości wybranego bloku -->
+      <div id="jadlospisContent" class="space-y-6"></div>
+    </main>
+
+    <!-- MODUŁ 2: LISTA ZAKUPÓW -->
+    <main id="module-zakupy" class="hidden space-y-6">
+      <!-- Pasek postępu i narzędzia -->
+      <section class="p-4 sm:p-5 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900/50 space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div>
+            <h2 class="text-base font-semibold tracking-tight">Postęp zakupów</h2>
+            <p id="shoppingStats" class="text-sm text-neutral-600 dark:text-neutral-400 mt-0.5"></p>
+          </div>
+          <button
+            id="uncheckAllBtn"
+            type="button"
+            class="self-start sm:self-auto px-3 py-2 rounded-lg text-xs font-medium border border-neutral-200 dark:border-neutral-800 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
+          >
+            Odznacz wszystko
+          </button>
+        </div>
+
+        <!-- Pasek postępu -->
+        <div class="w-full h-2 rounded-full bg-neutral-200 dark:bg-neutral-800 overflow-hidden">
+          <div id="shoppingProgressBar" class="h-full bg-neutral-900 dark:bg-neutral-100 transition-all duration-300" style="width: 0%"></div>
+        </div>
+
+        <!-- Filtry -->
+        <div class="flex flex-wrap items-center gap-2 pt-1">
+          <button type="button" data-filter="all" class="filter-btn px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors">
+            Wszystkie
+          </button>
+          <button type="button" data-filter="todo" class="filter-btn px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors">
+            Do kupienia
+          </button>
+          <button type="button" data-filter="done" class="filter-btn px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors">
+            Kupione
+          </button>
+        </div>
+      </section>
+
+      <!-- Kategorie i produkty -->
+      <div id="shoppingListContainer" class="space-y-6"></div>
+    </main>
+
+  </div>
+
+  <script>
+    // =========================================================
+    // DANE APLIKACJI
+    // =========================================================
+
+    const MENU_TABLE = [
+      {
+        meal: "Śniadanie",
+        cells: [
+          { text: "Kanapki z twarogiem", block: "blok-a", recipeId: "a-twarog" },
+          { text: "Owsianka jesienna", block: "blok-b", recipeId: "b-owsianka" },
+          { text: "Pasta jajeczna", block: "blok-c", recipeId: "c-pasta" },
+          { text: "Omlet cynamonka", block: "resztek", recipeId: "r-omlet" }
+        ]
+      },
+      {
+        meal: "II śniadanie",
+        cells: [
+          { text: "Pudding chia z gruszką", block: "blok-a", recipeId: "a-chia" },
+          { text: "Kanapka z camembertem", block: "blok-b", recipeId: "b-camembert" },
+          { text: "Serek wiejski z rzodkiewką", block: "blok-c", recipeId: "c-serek" },
+          { text: "Kanapka z camembertem", block: "blok-b", recipeId: "b-camembert" }
+        ]
+      },
+      {
+        meal: "Obiad",
+        cells: [
+          { text: "Kuskus po indyjsku", block: "blok-a", recipeId: "a-kuskus" },
+          { text: "Butter tofu", block: "blok-b", recipeId: "b-tofu" },
+          { text: "Chilli sin carne", block: "blok-c", recipeId: "c-chilli" },
+          { text: "Butter tofu (mrożone)", block: "blok-b", recipeId: "b-tofu" }
+        ]
+      },
+      {
+        meal: "Kolacja",
+        cells: [
+          { text: "Sałatka z halloumi", block: "blok-a", recipeId: "a-halloumi" },
+          { text: "Sałatka z twarogiem wędzonym", block: "blok-b", recipeId: "b-twarog-wedzony" },
+          { text: "Szarlotka", block: "blok-c", recipeId: "c-szarlotka" },
+          { text: "Kanapki z tofu i ogórkiem", block: "resztek", recipeId: "r-tofu-ogorek" }
+        ]
+      }
+    ];
+
+    const BLOCKS_RECIPES = {
+      "blok-a": {
+        title: "Blok A",
+        recipes: [
+          {
+            id: "a-twarog",
+            mealType: "Śniadanie",
+            name: "Kanapki z twarogiem",
+            portions: "2 porcje",
+            ingredients: "250 g twarogu, 150 g jogurtu, 4 kromki chleba (140 g), 1 pomidor (170 g), 25 g roszponki z mixu, 5 g szczypiorku, 20 g pestek dyni, pieprz.",
+            description: "Wymieszaj twaróg z jogurtem i szczypiorkiem, dopraw pieprzem. Nałóż na chleb, dodaj roszponkę, pomidora i pestki. Chleb smaruj tuż przed jedzeniem."
+          },
+          {
+            id: "a-chia",
+            mealType: "II śniadanie",
+            name: "Pudding chia z gruszką",
+            portions: "2 słoiki",
+            ingredients: "300 g skyru waniliowego, 24 g chia, 192 g napoju owsianego, 2 gruszki (po 130 g), 20 g masła orzechowego, cynamon (2 szczypty).",
+            description: "Wymieszaj chia ze skyrem i napojem, wstaw na noc do lodówki. Rano dodaj pokrojoną gruszkę, masło orzechowe i cynamon."
+          },
+          {
+            id: "a-kuskus",
+            mealType: "Obiad",
+            name: "Kuskus po indyjsku",
+            portions: "2 porcje",
+            ingredients: "100 g kuskusu, 240 g ciecierzycy, 340 g pomidorów, 1 cebula, 1 papryka, 10 g oleju, 30 g orzechów włoskich, 24 g natki, 4 g curry, 3 g soli, 2,5 g kminu, 0,8 g ostrej papryki.",
+            description: "Zalej kuskus wrzątkiem i odstaw na 5 minut. Pokrój warzywa, dodaj je z ciecierzycą do kaszy, dopraw i dodaj olej. Przed jedzeniem posyp natką i orzechami."
+          },
+          {
+            id: "a-halloumi",
+            mealType: "Kolacja",
+            name: "Sałatka z halloumi i mango",
+            portions: "2 porcje",
+            ingredients: "200 g halloumi, 50 g mixu sałat, 100 g mango, 200 g pomidorków, 80 g czerwonej cebuli, sos: 20 g musztardy, 8 g miodu, 5 g oliwy.",
+            description: "Podgrzej halloumi na suchej patelni i pokrój w paski. Cebulę pokrój w piórka, pomidorki na połówki. Wymieszaj z sałatą i mango. Sos trzymaj osobno i dodaj przed jedzeniem."
+          }
+        ]
+      },
+      "blok-b": {
+        title: "Blok B",
+        recipes: [
+          {
+            id: "b-owsianka",
+            mealType: "Śniadanie",
+            name: "Owsianka jesienna",
+            portions: "2 słoiki",
+            ingredients: "70 g płatków, 24 g chia, 300 g skyru waniliowego, 100 g napoju owsianego, 20 g erytrytolu, 20 g masła orzechowego, 2 jabłka (po 120 g), 1,6 g cynamonu.",
+            description: "Wymieszaj wszystko poza jabłkami i cynamonem, wstaw na noc do lodówki. Jabłko i cynamon dodaj rano."
+          },
+          {
+            id: "b-camembert",
+            mealType: "II śniadanie",
+            name: "Kanapka z camembertem",
+            portions: "3 porcje: 2 w bloku B, 1 w dniu resztek",
+            ingredientsLabel: "Składniki na 1 porcję",
+            ingredients: "2 kromki chleba, 40 g camemberta, 22,5 g hummusu, 100 g pomidorków, 90 g ogórka.",
+            description: "Posmaruj chleb hummusem, połóż ser w plasterkach. Zjedz z pomidorkami i ogórkiem."
+          },
+          {
+            id: "b-tofu",
+            mealType: "Obiad",
+            name: "Butter tofu",
+            portions: "3 porcje: 2 w bloku B, 1 do zamrożenia",
+            ingredients: "270 g tofu, 30 g imbiru, 6 ząbków czosnku, 3 plastry cytryny, 300 g jogurtu, 1,5 cebuli, 600 g pomidorów z puszki, 360 ml bulionu, 15 g masła, 300 g ryżu, 9 g kolendry, sól, pieprz, garam masala, kurkuma, kmin, cayenne, cynamon.",
+            steps: [
+              "Pokrój tofu w kostkę, imbir i czosnek drobno. Wymieszaj z solą, pieprzem, garam masalą, sokiem z cytryny i jogurtem. Odstaw do lodówki, najlepiej na noc.",
+              "Na lekko natłuszczonej patelni zeszklij cebulę. Dodaj po szczypcie przypraw, wlej pomidory i bulion, gotuj ok. 7 minut.",
+              "Na drugiej patelni usmaż tofu. Sos zmiksuj, ugotuj ryż.",
+              "Wlej sos do tofu, dodaj masło i gotuj ok. 5 minut. Posyp kolendrą."
+            ],
+            note: "Porcje szybko ostudź. Trzecią zamroź, rozmroź w lodówce przez noc i dokładnie podgrzej."
+          },
+          {
+            id: "b-twarog-wedzony",
+            mealType: "Kolacja",
+            name: "Sałatka z twarogiem wędzonym",
+            portions: "2 porcje",
+            ingredients: "250 g twarogu wędzonego, 180 g ogórka, 300 g pomidorków, 50 g mixu sałat, 40 g czerwonej cebuli, 20 g pestek dyni, sos: 10 g oliwy, 3 g soku z cytryny, 4 g ziół prowansalskich.",
+            description: "Pokrój warzywa, dodaj twaróg, sałatę i pestki. Sos dodaj przed jedzeniem."
+          }
+        ]
+      },
+      "blok-c": {
+        title: "Blok C",
+        recipes: [
+          {
+            id: "c-pasta",
+            mealType: "Śniadanie",
+            name: "Pasta jajeczna",
+            portions: "2 porcje",
+            ingredients: "4 jajka, 75 g serka, 4 kromki chleba, 8 rzodkiewek, 200 g pomidorków, 10 g szczypiorku, sól, pieprz (do 4 g).",
+            description: "Ugotuj jajka na twardo, zetrzyj, wymieszaj z serkiem i dopraw. Zjedz z chlebem i warzywami."
+          },
+          {
+            id: "c-serek",
+            mealType: "II śniadanie",
+            name: "Serek wiejski z rzodkiewką",
+            portions: "2 porcje",
+            ingredients: "400 g serka wiejskiego, 6 rzodkiewek, 10 g szczypiorku, 200 g pomidorków, 3 kromki chleba (po 1,5 na porcję).",
+            description: "Wymieszaj serek z pokrojoną rzodkiewką i szczypiorkiem. Zjedz z chlebem i pomidorkami."
+          },
+          {
+            id: "c-chilli",
+            mealType: "Obiad",
+            name: "Chilli sin carne",
+            portions: "2 porcje",
+            ingredients: "100 g ryżu, 200 g pomidorów z puszki, 50 g skyru naturalnego, 400 g fasoli, 200 g kukurydzy, 1 cebula, 4 ząbki czosnku, 15 g oleju, 5 g kminu, 5 g wędzonej papryki, 0,3 g ostrej papryki, 20 g kolendry, sól, pieprz.",
+            description: "Podsmaż czosnek na złoto, dodaj cebulę, pomidory, fasolę, kukurydzę i przyprawy. Duś ok. 20 minut. Wymieszaj z ugotowanym ryżem, podawaj z kolendrą i kleksem skyru (25 g na porcję). Porcję na drugi dzień szybko ostudź i schowaj do lodówki."
+          },
+          {
+            id: "c-szarlotka",
+            mealType: "Kolacja",
+            name: "Szarlotka",
+            portions: "2 porcje",
+            ingredients: "100 g skyru naturalnego, 3 jajka (ok. 170 g), 40 g mąki pszennej typ 450, 60 g napoju owsianego, 40 g erytrytolu, 2 g proszku do pieczenia, 1 jabłko (170 g), 15 g orzechów włoskich, 2,3 g cynamonu, 20 g masła orzechowego.",
+            description: "Wymieszaj skyr, jajka, mąkę, napój, erytrytol i proszek. Wlej połowę do foremki, ułóż jabłko i orzechy, posyp cynamonem, przykryj resztą masy. Piecz ok. 30 minut w 180°C. Polej masłem orzechowym."
+          }
+        ]
+      },
+      "resztek": {
+        title: "Dzień resztek",
+        noteBanner: {
+          text: "Obiad to rozmrożone butter tofu, a II śniadanie to trzecia kanapka z camembertem.",
+          links: [
+            { label: "Butter tofu", block: "blok-b", recipeId: "b-tofu" },
+            { label: "Kanapka z camembertem", block: "blok-b", recipeId: "b-camembert" }
+          ]
+        },
+        recipes: [
+          {
+            id: "r-omlet",
+            mealType: "Śniadanie",
+            name: "Omlet cynamonka",
+            portions: "1 porcja",
+            ingredients: "1 jajko, 150 g skyru waniliowego, 40 g mąki pszennej, 2 g proszku do pieczenia, 7,5 g masła, 2 g cynamonu, 10 g erytrytolu, 5 g oleju, 75 g borówek.",
+            steps: [
+              "Wymieszaj skyr z jajkiem, dodaj mąkę i proszek.",
+              "Roztop masło z cynamonem i erytrytolem.",
+              "Wylej masę na natłuszczoną patelnię i smaż ok. 3 minuty na małym ogniu.",
+              "Zrób na wierzchu ślimaka z masła, przewróć i smaż 1–2 minuty. Posyp borówkami."
+            ]
+          },
+          {
+            id: "r-tofu-ogorek",
+            mealType: "Kolacja",
+            name: "Kanapki z tofu i ogórkiem kiszonym",
+            portions: "1 porcja",
+            ingredients: "90 g tofu wędzonego, 2 kromki chleba, 2 ogórki kiszone (120 g), 20 g musztardy, 5 g oliwy.",
+            description: "Rozmrożone tofu mocno odciśnij i pokrój w cienkie plastry. Usmaż na oliwie, aż będzie chrupiące. Posmaruj chleb musztardą, połóż tofu i zjedz z ogórkiem."
+          }
+        ]
+      }
+    };
+
+    const SHOPPING_CATEGORIES = [
+      {
+        id: "nabial",
+        title: "Nabiał i jaja",
+        items: [
+          "jajka: 8 szt.",
+          "jogurt naturalny: 450 g (3 × 150 g)",
+          "skyr naturalny: 150 g",
+          "skyr waniliowy: 5 × 150 g",
+          "serek wiejski naturalny: 2 × 200 g",
+          "twaróg półtłusty: 250 g",
+          "twaróg wędzony: 250 g",
+          "serek śmietankowy do kanapek: 75 g",
+          "camembert: 120 g",
+          "halloumi: 200 g",
+          "masło: 22,5 g"
+        ]
+      },
+      {
+        id: "warzywa",
+        title: "Warzywa i owoce",
+        items: [
+          "pomidory: ok. 510 g",
+          "pomidorki koktajlowe: 1,2 kg",
+          "ogórki świeże: 450 g, ogórki kiszone: 2 szt. (120 g)",
+          "rzodkiewki: 14 szt.",
+          "papryka czerwona: 1 szt.",
+          "cebula: 4 szt. (zużyjesz 3,5)",
+          "czerwona cebula: 120 g",
+          "czosnek: 10 ząbków",
+          "imbir świeży: 30 g",
+          "mix sałat z roszponką: 125 g",
+          "szczypiorek: 25 g",
+          "natka pietruszki: 24 g",
+          "kolendra świeża: 30 g",
+          "jabłka: 3 szt., gruszki: 2 szt.",
+          "cytryna: 1 szt.",
+          "borówki: 75 g"
+        ]
+      },
+      {
+        id: "mrozonki",
+        title: "Mrożonki",
+        items: [
+          "mango: 100 g"
+        ]
+      },
+      {
+        id: "suche",
+        title: "Suche, puszki i gotowe",
+        items: [
+          "chleb żytni: 19 kromek (665 g)",
+          "kuskus: 100 g",
+          "ryż biały: 400 g",
+          "płatki owsiane: 70 g",
+          "mąka pszenna typ 450: 80 g",
+          "napój owsiany: ok. 350 g",
+          "tofu wędzone: 360 g (2 × 180 g)",
+          "ciecierzyca: 240 g po odsączeniu",
+          "czerwona fasola z puszki: 400 g",
+          "kukurydza z puszki: 200 g",
+          "pomidory z puszki: 800 g (2 × 400 g)",
+          "bulion warzywny (koncentrat): na 360 ml",
+          "orzechy włoskie: 45 g",
+          "pestki dyni: 40 g",
+          "nasiona chia: 48 g",
+          "masło orzechowe: 60 g",
+          "hummus: ok. 70 g"
+        ]
+      },
+      {
+        id: "przyprawy",
+        title: "Dodatki i przyprawy (sprawdź w szafce)",
+        items: [
+          "musztarda 40 g, miód 8 g, sok z cytryny 3 g",
+          "oliwa 20 g, olej rzepakowy ok. 30 g",
+          "erytrytol 70 g, proszek do pieczenia 4 g",
+          "sól, pieprz czarny, curry, kmin rzymski, papryka ostra i wędzona",
+          "cynamon, zioła prowansalskie, garam masala, kurkuma, pieprz cayenne"
+        ]
+      }
+    ];
+
+    // =========================================================
+    // STAN APLIKACJI & LOCALSTORAGE
+    // =========================================================
+
+    const STORAGE_KEYS = {
+      theme: "jadlospis_v1_theme",
+      checked: "jadlospis_v1_shopping_checked"
+    };
+
+    let state = {
+      module: "jadlospis",
+      block: "przeglad",
+      filter: "all",
+      checked: {}
+    };
+
+    // Bezpieczne wczytanie stanu z localStorage
+    function loadState() {
+      try {
+        const savedTheme = localStorage.getItem(STORAGE_KEYS.theme);
+        if (savedTheme === "light") {
+          document.documentElement.classList.remove("dark");
+        } else {
+          document.documentElement.classList.add("dark");
+        }
+
+        const savedChecked = localStorage.getItem(STORAGE_KEYS.checked);
+        if (savedChecked) {
+          state.checked = JSON.parse(savedChecked);
+        }
+      } catch (e) {
+        console.warn("Nie udało się odczytać localStorage:", e);
+      }
+    }
+
+    function saveChecked() {
+      try {
+        localStorage.setItem(STORAGE_KEYS.checked, JSON.stringify(state.checked));
+      } catch (e) {
+        console.warn("Nie udało się zapisać localStorage:", e);
+      }
+    }
+
+    function saveTheme(isDark) {
+      try {
+        localStorage.setItem(STORAGE_KEYS.theme, isDark ? "dark" : "light");
+      } catch (e) {
+        console.warn("Nie udało się zapisać motywu:", e);
+      }
+    }
+
+    // =========================================================
+    // MOTYW (DARK / LIGHT)
+    // =========================================================
+
+    function updateThemeUI() {
+      const isDark = document.documentElement.classList.contains("dark");
+      const iconEl = document.getElementById("themeIcon");
+      const labelEl = document.getElementById("themeLabel");
+
+      if (isDark) {
+        iconEl.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>`;
+        labelEl.textContent = "Jasny motyw";
+      } else {
+        iconEl.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>`;
+        labelEl.textContent = "Ciemny motyw";
+      }
+    }
+
+    document.getElementById("themeToggle").addEventListener("click", () => {
+      const html = document.documentElement;
+      const isNowDark = html.classList.toggle("dark");
+      saveTheme(isNowDark);
+      updateThemeUI();
+    });
+
+    // =========================================================
+    // NAWIGACJA MODUŁÓW I BLOKÓW
+    // =========================================================
+
+    function switchModule(mod) {
+      state.module = mod;
+      document.getElementById("module-jadlospis").classList.toggle("hidden", mod !== "jadlospis");
+      document.getElementById("module-zakupy").classList.toggle("hidden", mod !== "zakupy");
+
+      document.querySelectorAll(".module-tab").forEach(btn => {
+        const active = btn.dataset.module === mod;
+        btn.className = "module-tab px-4 py-2.5 sm:py-2 rounded-lg text-sm font-medium border transition-colors inline-flex items-center justify-center gap-2 " + (
+          active
+            ? "bg-neutral-900 text-white border-neutral-900 dark:bg-neutral-100 dark:text-neutral-950 dark:border-neutral-100"
+            : "bg-transparent text-neutral-600 dark:text-neutral-400 border-neutral-200 dark:border-neutral-800 hover:text-neutral-900 dark:hover:text-neutral-100 hover:bg-neutral-100 dark:hover:bg-neutral-900"
+        );
+      });
+    }
+
+    function switchBlock(blockKey, scrollToRecipeId = null) {
+      state.block = blockKey;
+      document.querySelectorAll(".block-tab").forEach(btn => {
+        const active = btn.dataset.block === blockKey;
+        btn.className = "block-tab whitespace-nowrap px-3.5 py-2 rounded-t-lg text-sm font-medium border-b-2 transition-colors " + (
+          active
+            ? "border-neutral-900 text-neutral-900 dark:border-neutral-100 dark:text-neutral-100"
+            : "border-transparent text-neutral-500 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-200"
+        );
+      });
+
+      renderJadlospis();
+
+      if (scrollToRecipeId) {
+        requestAnimationFrame(() => {
+          const el = document.getElementById(`recipe-${scrollToRecipeId}`);
+          if (el) {
+            el.scrollIntoView({ behavior: "smooth", block: "center" });
+            const isDark = document.documentElement.classList.contains("dark");
+            const cls = isDark ? "recipe-highlight" : "light-highlight";
+            el.classList.remove("recipe-highlight", "light-highlight");
+            void el.offsetWidth;
+            el.classList.add(cls);
+          }
+        });
+      }
+    }
+
+    document.querySelectorAll(".module-tab").forEach(btn => {
+      btn.addEventListener("click", () => switchModule(btn.dataset.module));
+    });
+
+    document.querySelectorAll(".block-tab").forEach(btn => {
+      btn.addEventListener("click", () => switchBlock(btn.dataset.block));
+    });
+
+    // =========================================================
+    // RENDER: MODUŁ JADŁOSPIS
+    // =========================================================
+
+    function renderJadlospis() {
+      const container = document.getElementById("jadlospisContent");
+
+      if (state.block === "przeglad") {
+        const blockLabels = ["Blok A", "Blok B", "Blok C", "Dzień resztek"];
+
+        container.innerHTML = `
+          <!-- Widok desktop: tabela porównawcza -->
+          <section class="hidden md:block rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900/40 overflow-hidden">
+            <div class="px-5 py-3.5 border-b border-neutral-200 dark:border-neutral-800 flex items-center justify-between">
+              <h2 class="text-sm font-semibold tracking-tight">Menu tygodniowe</h2>
+              <span class="text-xs text-neutral-500 dark:text-neutral-400">Kliknij posiłek, aby otworzyć przepis</span>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-sm text-left border-collapse">
+                <thead>
+                  <tr class="border-b border-neutral-200 dark:border-neutral-800 bg-neutral-100/70 dark:bg-neutral-900 text-xs font-medium text-neutral-600 dark:text-neutral-400 uppercase tracking-wider">
+                    <th class="px-5 py-3 w-36">Posiłek</th>
+                    ${blockLabels.map(label => `<th class="px-4 py-3">${label}</th>`).join("")}
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-neutral-200 dark:divide-neutral-800">
+                  ${MENU_TABLE.map(row => `
+                    <tr>
+                      <td class="px-5 py-3.5 font-medium text-neutral-500 dark:text-neutral-400 whitespace-nowrap">${row.meal}</td>
+                      ${row.cells.map(cell => `
+                        <td class="px-4 py-3.5">
+                          <button
+                            type="button"
+                            data-jump-block="${cell.block}"
+                            data-jump-recipe="${cell.recipeId}"
+                            class="text-left hover:underline underline-offset-4 decoration-neutral-400 dark:decoration-neutral-600 transition-colors"
+                          >
+                            ${cell.text}
+                          </button>
+                        </td>
+                      `).join("")}
+                    </tr>
+                  `).join("")}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <!-- Widok mobile: czytelne karty posiłków -->
+          <section class="md:hidden space-y-3">
+            <div class="flex items-center justify-between px-1">
+              <h2 class="text-sm font-semibold tracking-tight">Menu tygodniowe</h2>
+              <span class="text-xs text-neutral-500 dark:text-neutral-400">Dotknij, aby otworzyć przepis</span>
+            </div>
+            ${MENU_TABLE.map(row => `
+              <div class="rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900/40 overflow-hidden">
+                <div class="px-4 py-2.5 border-b border-neutral-200 dark:border-neutral-800 bg-neutral-100/70 dark:bg-neutral-900 text-xs font-semibold uppercase tracking-wider text-neutral-600 dark:text-neutral-400">
+                  ${row.meal}
+                </div>
+                <div class="divide-y divide-neutral-200/80 dark:divide-neutral-800/80">
+                  ${row.cells.map((cell, idx) => `
+                    <button
+                      type="button"
+                      data-jump-block="${cell.block}"
+                      data-jump-recipe="${cell.recipeId}"
+                      class="w-full px-4 py-3 text-left flex items-center justify-between gap-3 active:bg-neutral-100 dark:active:bg-neutral-800/60 transition-colors"
+                    >
+                      <span class="text-xs font-medium text-neutral-500 dark:text-neutral-400 shrink-0 w-24">${blockLabels[idx]}</span>
+                      <span class="text-sm text-neutral-900 dark:text-neutral-100 text-right">${cell.text}</span>
+                    </button>
+                  `).join("")}
+                </div>
+              </div>
+            `).join("")}
+          </section>
+        `;
+      } else {
+        const blockData = BLOCKS_RECIPES[state.block];
+        const bannerHtml = blockData.noteBanner ? `
+          <div class="p-4 sm:p-5 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-100/70 dark:bg-neutral-900/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <p class="text-sm text-neutral-700 dark:text-neutral-300">${blockData.noteBanner.text}</p>
+            <div class="flex flex-wrap gap-2">
+              ${blockData.noteBanner.links.map(link => `
+                <button
+                  type="button"
+                  data-jump-block="${link.block}"
+                  data-jump-recipe="${link.recipeId}"
+                  class="px-3 py-1.5 rounded-lg text-xs font-medium border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-950 hover:bg-neutral-200/70 dark:hover:bg-neutral-800 transition-colors"
+                >
+                  Przejdź: ${link.label} →
+                </button>
+              `).join("")}
+            </div>
+          </div>
+        ` : "";
+
+        const recipesHtml = blockData.recipes.map(recipe => `
+          <article id="recipe-${recipe.id}" class="p-5 sm:p-6 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900/40 space-y-4">
+            <div class="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-1.5 border-b border-neutral-200 dark:border-neutral-800 pb-3">
+              <div>
+                <span class="text-xs font-medium uppercase tracking-wider text-neutral-500 dark:text-neutral-400">${recipe.mealType}</span>
+                <h3 class="text-lg font-semibold tracking-tight mt-0.5">${recipe.name}</h3>
+              </div>
+              <span class="text-xs font-medium px-2.5 py-1 rounded-md border border-neutral-200 dark:border-neutral-700 text-neutral-600 dark:text-neutral-300 self-start sm:self-auto">
+                ${recipe.portions}
+              </span>
+            </div>
+
+            <div class="space-y-1.5">
+              <h4 class="text-xs font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+                ${recipe.ingredientsLabel || "Składniki"}
+              </h4>
+              <p class="text-sm text-neutral-800 dark:text-neutral-200 leading-relaxed">
+                ${recipe.ingredients}
+              </p>
+            </div>
+
+            <div class="space-y-1.5">
+              <h4 class="text-xs font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+                Przygotowanie
+              </h4>
+              ${recipe.steps ? `
+                <ol class="list-decimal pl-5 space-y-1.5 text-sm text-neutral-700 dark:text-neutral-300 leading-relaxed">
+                  ${recipe.steps.map(step => `<li>${step}</li>`).join("")}
+                </ol>
+              ` : `
+                <p class="text-sm text-neutral-700 dark:text-neutral-300 leading-relaxed">
+                  ${recipe.description}
+                </p>
+              `}
+            </div>
+
+            ${recipe.note ? `
+              <div class="pt-3 border-t border-dashed border-neutral-200 dark:border-neutral-800 text-xs text-neutral-600 dark:text-neutral-400 leading-relaxed">
+                <strong class="font-medium text-neutral-800 dark:text-neutral-200">Uwaga:</strong> ${recipe.note}
+              </div>
+            ` : ""}
+          </article>
+        `).join("");
+
+        container.innerHTML = `
+          ${bannerHtml}
+          <div class="grid grid-cols-1 gap-4">
+            ${recipesHtml}
+          </div>
+        `;
+      }
+
+      // Podpięcie szybkich przejść do przepisów
+      container.querySelectorAll("[data-jump-block]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          switchBlock(btn.dataset.jumpBlock, btn.dataset.jumpRecipe);
+        });
+      });
+    }
+
+    // =========================================================
+    // RENDER: MODUŁ LISTA ZAKUPÓW
+    // =========================================================
+
+    function getItemKey(catId, idx) {
+      return `${catId}_${idx}`;
+    }
+
+    function updateShoppingStats() {
+      let total = 0;
+      let done = 0;
+
+      SHOPPING_CATEGORIES.forEach(cat => {
+        cat.items.forEach((_, idx) => {
+          total++;
+          if (state.checked[getItemKey(cat.id, idx)]) {
+            done++;
+          }
+        });
+      });
+
+      const left = total - done;
+      const pct = total === 0 ? 0 : Math.round((done / total) * 100);
+
+      document.getElementById("shoppingStats").textContent =
+        `Odklikano ${done} z ${total} pozycji · zostało ${left}`;
+      document.getElementById("shoppingProgressBar").style.width = `${pct}%`;
+      document.getElementById("navShoppingBadge").textContent = `${done}/${total}`;
+    }
+
+    function renderFilterButtons() {
+      document.querySelectorAll(".filter-btn").forEach(btn => {
+        const active = btn.dataset.filter === state.filter;
+        btn.className = "filter-btn px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors " + (
+          active
+            ? "bg-neutral-900 text-white border-neutral-900 dark:bg-neutral-100 dark:text-neutral-950 dark:border-neutral-100"
+            : "bg-transparent text-neutral-600 dark:text-neutral-400 border-neutral-200 dark:border-neutral-800 hover:bg-neutral-100 dark:hover:bg-neutral-800"
+        );
+      });
+    }
+
+    function renderShoppingList() {
+      const container = document.getElementById("shoppingListContainer");
+      renderFilterButtons();
+      updateShoppingStats();
+
+      let renderedCategories = 0;
+      const html = SHOPPING_CATEGORIES.map(cat => {
+        const visibleItems = cat.items
+          .map((label, idx) => ({ label, idx, key: getItemKey(cat.id, idx) }))
+          .filter(item => {
+            const isChecked = !!state.checked[item.key];
+            if (state.filter === "todo") return !isChecked;
+            if (state.filter === "done") return isChecked;
+            return true;
+          });
+
+        if (visibleItems.length === 0) return "";
+        renderedCategories++;
+
+        const catDone = cat.items.filter((_, idx) => state.checked[getItemKey(cat.id, idx)]).length;
+
+        return `
+          <section class="rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900/40 overflow-hidden">
+            <div class="px-4 sm:px-5 py-3 border-b border-neutral-200 dark:border-neutral-800 flex items-center justify-between bg-neutral-100/50 dark:bg-neutral-900/80">
+              <h3 class="text-sm font-semibold tracking-tight">${cat.title}</h3>
+              <span class="text-xs text-neutral-500 dark:text-neutral-400 tabular-nums">${catDone}/${cat.items.length}</span>
+            </div>
+            <ul class="divide-y divide-neutral-200/80 dark:divide-neutral-800/80">
+              ${visibleItems.map(item => {
+                const isChecked = !!state.checked[item.key];
+                return `
+                  <li>
+                    <label class="flex items-start gap-3 px-4 sm:px-5 py-3 cursor-pointer hover:bg-neutral-50 dark:hover:bg-neutral-800/40 transition-colors select-none">
+                      <input
+                        type="checkbox"
+                        data-item-key="${item.key}"
+                        ${isChecked ? "checked" : ""}
+                        class="custom-checkbox mt-0.5 border border-neutral-400 dark:border-neutral-600 bg-transparent checked:bg-neutral-900 checked:border-neutral-900 dark:checked:bg-neutral-100 dark:checked:border-neutral-100 [&::before]:bg-white dark:[&::before]:bg-neutral-950"
+                      />
+                      <span class="text-sm leading-snug transition-colors ${
+                        isChecked
+                          ? "line-through text-neutral-400 dark:text-neutral-500"
+                          : "text-neutral-800 dark:text-neutral-200"
+                      }">
+                        ${item.label}
+                      </span>
+                    </label>
+                  </li>
+                `;
+              }).join("")}
+            </ul>
+          </section>
+        `;
+      }).join("");
+
+      if (renderedCategories === 0) {
+        container.innerHTML = `
+          <div class="p-8 text-center rounded-xl border border-dashed border-neutral-300 dark:border-neutral-700 text-sm text-neutral-500 dark:text-neutral-400">
+            Brak produktów spełniających wybrane kryterium filtra.
+          </div>
+        `;
+      } else {
+        container.innerHTML = html;
+      }
+
+      container.querySelectorAll('input[type="checkbox"]').forEach(cb => {
+        cb.addEventListener("change", (e) => {
+          const key = e.target.dataset.itemKey;
+          if (e.target.checked) {
+            state.checked[key] = true;
+          } else {
+            delete state.checked[key];
+          }
+          saveChecked();
+          renderShoppingList();
+        });
+      });
+    }
+
+    document.querySelectorAll(".filter-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        state.filter = btn.dataset.filter;
+        renderShoppingList();
+      });
+    });
+
+    document.getElementById("uncheckAllBtn").addEventListener("click", () => {
+      state.checked = {};
+      saveChecked();
+      renderShoppingList();
+    });
+
+    // =========================================================
+    // INICJALIZACJA
+    // =========================================================
+
+    loadState();
+    updateThemeUI();
+    switchModule("jadlospis");
+    switchBlock("przeglad");
+    renderShoppingList();
+  </script>
+</body>
+</html>
